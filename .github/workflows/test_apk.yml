@@ -46,4 +46,4 @@ jobs:
 
       - name: Spotless check
         if: always()
-        run: ./gradlew --no-daemon spotlessCheck || (./gradlew --no-daemon spotlessApply && git diff && exit 1)
+        run: ./gradlew --no-daemon --continue spotlessCheck || (./gradlew --no-daemon spotlessApply && git diff -- ':!androidApp/src/staging' && exit 1)

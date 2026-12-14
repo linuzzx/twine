@@ -151,6 +151,8 @@ dependencies {
 
   implementation(project(":shared"))
   api(project(":core:data"))
+  implementation(libs.sqldelight.driver.android)
+  implementation(libs.androidx.core)
   implementation(libs.kotlininject.runtime)
   ksp(libs.kotlininject.compiler)
   implementation(libs.androidx.work)

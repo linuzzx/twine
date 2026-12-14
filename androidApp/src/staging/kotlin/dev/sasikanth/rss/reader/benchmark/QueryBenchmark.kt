@@ -138,7 +138,7 @@ class QueryBenchmark(private val context: Context) {
                 .nonFeaturedPostsBalanced(
                   dayAnchor = dayAnchor,
                   featuredDayStart = featuredDayStart,
-                  groupFeedsByWebsite = sort == GROUPED,
+                  groupFeedsByWebsite = if (sort == GROUPED) 1L else 0L,
                   featuredPostsAfter = featuredAfter,
                   postsAfter = after,
                   postsUpperBound = future,
@@ -175,7 +175,7 @@ class QueryBenchmark(private val context: Context) {
               .nonFeaturedPostsCountBalanced(
                 dayAnchor = dayAnchor,
                 featuredDayStart = featuredDayStart,
-                groupFeedsByWebsite = sort == GROUPED,
+                groupFeedsByWebsite = if (sort == GROUPED) 1L else 0L,
                 featuredPostsAfter = featuredAfter,
                 postsAfter = past,
                 postsUpperBound = future,
@@ -209,7 +209,7 @@ class QueryBenchmark(private val context: Context) {
               .featuredPostsBalanced(
                 dayAnchor = dayAnchor,
                 featuredDayStart = featuredDayStart,
-                groupFeedsByWebsite = sort == GROUPED,
+                groupFeedsByWebsite = if (sort == GROUPED) 1L else 0L,
                 featuredPostsAfter = featuredAfter,
                 postsAfter = past,
                 postsUpperBound = future,
@@ -244,7 +244,7 @@ class QueryBenchmark(private val context: Context) {
               .postPositionBalanced(
                 dayAnchor = dayAnchor,
                 anchorDayStart = anchorDayStart,
-                groupFeedsByWebsite = sort == GROUPED,
+                groupFeedsByWebsite = if (sort == GROUPED) 1L else 0L,
                 postId = anchorPost.id,
                 postSourceId = anchorPost.feedId,
                 isSourceIdsEmpty = true,

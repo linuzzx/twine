@@ -137,7 +137,7 @@ class QueryBenchmark(private val context: Context) {
               queries
                 .nonFeaturedPostsBalanced(
                   dayAnchor = dayAnchor,
-                  featuredDayStart = featuredDayStart,
+                  featuredDayStart = featuredDayStart.toEpochMilliseconds(),
                   groupFeedsByWebsite = if (sort == GROUPED) 1L else 0L,
                   featuredPostsAfter = featuredAfter,
                   postsAfter = after,

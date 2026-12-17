@@ -1,0 +1,120 @@
+name: Balanced Feed Release
+
+on:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build and release even if nothing changed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: balanced-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: msasikanth/twine
+  UPSTREAM_BRANCH: main
+  FEATURE_BRANCH: balanced-home-feed
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.FEATURE_BRANCH }}
+          fetch-depth: 0
+
+      - name: Merge upstream into feature branch
+        id: merge
+        run: |
+          git remote add upstream "https://github.com/$UPSTREAM_REPO.git"
+          git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+          UP_SHA="$(git rev-parse "upstream/$UPSTREAM_BRANCH")"
+          FEATURE_SHA="$(git rev-parse HEAD)"
+          TAG="balanced-${UP_SHA::7}-${FEATURE_SHA::7}"
+          echo "up_sha=$UP_SHA" >> "$GITHUB_OUTPUT"
+          echo "feature_sha=$FEATURE_SHA" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 && [ "${{ inputs.force }}" != "true" ]; then
+            echo "Release $TAG already exists; nothing new upstream or on $FEATURE_BRANCH."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git merge --no-edit "upstream/$UPSTREAM_BRANCH"; then
+            git merge --abort || true
+            echo "::error::$FEATURE_BRANCH conflicts with $UPSTREAM_REPO/$UPSTREAM_BRANCH. Merge upstream into $FEATURE_BRANCH by hand, then run this workflow again."
+            exit 1
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Setup JDK 21
+        if: steps.merge.outputs.skip == 'false'
+        uses: actions/setup-java@v5
+        with:
+          java-version: 21
+          distribution: zulu
+          cache: 'gradle'
+
+      - name: Prepare signing key and version
+        if: steps.merge.outputs.skip == 'false'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TWINE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.TWINE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the TWINE_KEYSTORE_BASE64 and TWINE_KEYSTORE_PASSWORD repository secrets (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > release/reader.jks
+          echo "ORG_GRADLE_PROJECT_READER_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_READER_KEY_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
+          BASE="$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name 2>/dev/null | sed 's/^v//' | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || true)"
+          BASE="${BASE:-1.0.0}"
+          VERSION_NAME="$BASE-balanced.$(date -u +%Y%m%d%H%M)"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_VERSION_CODE=$(date -u +%y%m%d%H)" >> "$GITHUB_ENV"
+
+      - name: Build FOSS release APK
+        if: steps.merge.outputs.skip == 'false'
+        run: ./gradlew --no-daemon androidApp:assembleFossRelease -Ptwine.isFoss=true
+
+      - name: Verify signature
+        if: steps.merge.outputs.skip == 'false'
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$APKSIGNER" verify --print-certs androidApp/build/outputs/apk/foss/release/androidApp-foss-release.apk
+
+      - name: Publish release
+        if: steps.merge.outputs.skip == 'false'
+        env:
+          TAG: ${{ steps.merge.outputs.tag }}
+          UP_SHA: ${{ steps.merge.outputs.up_sha }}
+          FEATURE_SHA: ${{ steps.merge.outputs.feature_sha }}
+        run: |
+          APK="twine-$VERSION_NAME-foss.apk"
+          cp androidApp/build/outputs/apk/foss/release/androidApp-foss-release.apk "$APK"
+          gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
+          gh release create "$TAG" "$APK" -R "$GITHUB_REPOSITORY" \
+            --target "$FEATURE_SHA" \
+            --latest \
+            --title "Twine $VERSION_NAME" \
+            --notes "Private FOSS build of \`$FEATURE_BRANCH\` ([\`${FEATURE_SHA::7}\`](https://github.com/$GITHUB_REPOSITORY/commit/$FEATURE_SHA)) merged with \`$UPSTREAM_REPO@$UPSTREAM_BRANCH\` ([\`${UP_SHA::7}\`](https://github.com/$UPSTREAM_REPO/commit/$UP_SHA))."
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f release/reader.jks

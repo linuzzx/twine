@@ -7,6 +7,7 @@ Dieser Branch (`private-release`) existiert nur für private APK-Releases mit de
 - `main`: Spiegel von `msasikanth/twine` (Upstream). Nichts Eigenes darauf committen.
 - `balanced-home-feed`: das eigene Feature, Quelle für PRs an Upstream. Niemals Workflow-Dateien, diese `CLAUDE.md` oder andere Release-Infrastruktur dorthin bringen.
 - `private-release`: hier zählen nur `.github/workflows/balanced_release.yml` und diese Datei; der restliche Code wird nicht gebaut. „Sync fork“ auf diesem Branch ist nicht nötig, weil der Workflow Upstream selbst holt (schadet aber nicht). Niemals in `main` oder `balanced-home-feed` mergen.
+- `archive-fallback`: zweites eigenes Feature, basiert auf `main`. Lädt im Reader eine Archivkopie (archive.today, dann Wayback Machine), wenn die Seite eine Cookie-Wall, Paywall oder kaum Artikeltext liefert. Nur für den Reader aktiv (`allowArchiveFallback = true` in `ReaderPageViewModel`), nicht beim Sync. Getrennt von `balanced-home-feed` halten.
 - `balanced-home-feed-apk`: alter Test-Branch (Staging-APK), nicht Teil dieses Setups.
 
 ## Workflow `Balanced Feed Release`
@@ -14,14 +15,16 @@ Dieser Branch (`private-release`) existiert nur für private APK-Releases mit de
 Datei: `.github/workflows/balanced_release.yml`. Läuft täglich um 03:37 UTC und per „Run workflow“ (Option `force` baut auch ohne Änderungen).
 
 Ablauf:
-1. Checkt `balanced-home-feed` aus und mergt `msasikanth/twine@main` hinein (nur im Runner, es wird nichts gepusht).
-2. Tag `balanced-<upstream-sha7>-<feature-sha7>`; existiert ein Release mit diesem Tag schon, wird übersprungen.
-3. Baut `androidApp:assembleFossRelease -Ptwine.isFoss=true`, prüft die Signatur mit `apksigner`.
+1. Checkt `balanced-home-feed` aus und mergt `msasikanth/twine@main` und danach alle Branches aus `EXTRA_BRANCHES` (derzeit `archive-fallback`) hinein (nur im Runner, es wird nichts gepusht).
+2. Tag `balanced-<upstream-sha7>-<feature-sha7>-<extra-sha7…>`; existiert ein Release mit diesem Tag schon, wird übersprungen.
+3. Führt `:core:network:jvmTest` aus, baut `androidApp:assembleFossRelease -Ptwine.isFoss=true`, prüft die Signatur mit `apksigner`.
 4. Veröffentlicht einen GitHub-Release (Latest) mit `twine-<version>-foss.apk`. Ziel-Commit ist der Kopf von `balanced-home-feed`; die Upstream-Commit-ID steht in den Release-Notes.
 
 Version: `versionName = <letzter Upstream-Release-Tag>-balanced.<YYYYMMDDHHMM>` (Fallback `1.0.0`), `versionCode = yyMMddHH` (UTC). Das Desktop-Modul verlangt einen rein numerischen Teil vor dem ersten `-`, deshalb dieses Format beibehalten.
 
-Bei Merge-Konflikt schlägt der Lauf fehl. Lösung: Upstream-`main` von Hand in `balanced-home-feed` mergen, Konflikte lösen, pushen, Workflow erneut starten.
+Weitere eigene Feature-Branches in `EXTRA_BRANCHES` (leerzeichengetrennt) eintragen.
+
+Bei Merge-Konflikt schlägt der Lauf fehl. Lösung: Upstream-`main` von Hand in den betroffenen Branch mergen, Konflikte lösen, pushen, Workflow erneut starten.
 
 ## Signierung
 

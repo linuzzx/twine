@@ -314,14 +314,6 @@ class FullArticleFetcherTest {
     assertTrue(body.contains("Zustimmung"))
   }
 
-  @Test
-  fun savedBlockedPageIsDetectedButFullArticleIsNot() {
-    val fetcher = fetcherServingHosts(pages = emptyMap())
-
-    assertTrue(fetcher.looksBlockedOrThin(CONSENT_PAGE))
-    assertFalse(fetcher.looksBlockedOrThin(articlePage("Saved article body")))
-  }
-
   private fun fetcherServingHosts(
     pages: Map<String, String>,
     requestedUrls: MutableList<String> = mutableListOf(),

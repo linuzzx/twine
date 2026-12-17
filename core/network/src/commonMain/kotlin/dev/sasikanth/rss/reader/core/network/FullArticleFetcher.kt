@@ -17,6 +17,7 @@
 
 package dev.sasikanth.rss.reader.core.network
 
+import co.touchlab.kermit.Logger
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Document
 import com.fleeksoft.ksoup.nodes.Element
@@ -159,6 +160,8 @@ class FullArticleFetcher(
     }
   }
 
+  fun looksBlockedOrThin(html: String): Boolean = isBlockedOrThin(html, articleTextLength(html))
+
   private suspend fun fetchWithArchiveFallback(url: String): String {
     val original =
       try {
@@ -166,6 +169,7 @@ class FullArticleFetcher(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
+        Logger.w(e) { "Archive fallback: fetching $url failed" }
         null
       }
 
@@ -173,6 +177,7 @@ class FullArticleFetcher(
     if (original != null && !isBlockedOrThin(original, originalTextLength)) {
       return original
     }
+    Logger.i { "Archive fallback: $url looks blocked ($originalTextLength chars), trying archives" }
 
     val minArchiveTextLength =
       maxOf(MIN_ARCHIVE_TEXT_LENGTH, originalTextLength + MIN_ARCHIVE_TEXT_GAIN)
@@ -181,6 +186,8 @@ class FullArticleFetcher(
       fetchArchivedArticle("$ARCHIVE_TODAY_NEWEST_URL$url", minArchiveTextLength)
         ?: waybackSnapshotUrl(url)?.let { fetchArchivedArticle(it, minArchiveTextLength) }
 
+    val outcome = if (archived != null) "found" else "not found"
+    Logger.i { "Archive fallback: archived copy for $url $outcome" }
     return archived ?: original ?: throw Exception("Failed to fetch article: $url")
   }
 
@@ -199,11 +206,14 @@ class FullArticleFetcher(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
+        Logger.w(e) { "Archive fallback: fetching $archiveUrl failed" }
         null
       } ?: return null
 
     val article = removeArchiveToolbar(html)
-    return article.takeIf { articleTextLength(it) >= minTextLength }
+    val textLength = articleTextLength(article)
+    Logger.i { "Archive fallback: $archiveUrl has $textLength chars, needs $minTextLength" }
+    return article.takeIf { textLength >= minTextLength }
   }
 
   private suspend fun waybackSnapshotUrl(url: String): String? {

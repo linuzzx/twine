@@ -266,7 +266,13 @@ class ReaderPageViewModel(
   private fun loadFullArticle() {
     viewModelScope.launch {
       val postContent = postContentRepository.postContent(readerPost.id).firstOrNull()
-      if (postContent != null && !(postContent.articleContent.isNullOrBlank())) {
+      val savedArticle = postContent?.articleContent
+      if (
+        !savedArticle.isNullOrBlank() &&
+          !withContext(dispatchersProvider.default) {
+            fullArticleFetcher.looksBlockedOrThin(savedArticle)
+          }
+      ) {
         return@launch
       }
 

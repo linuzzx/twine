@@ -1,0 +1,66 @@
+name: Private Release APK
+
+on:
+  push:
+    branches: [ private-release ]
+  workflow_dispatch:
+
+concurrency:
+  group: private-release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: 21
+          distribution: zulu
+          cache: 'gradle'
+
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PRIVATE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PRIVATE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > release/reader.jks
+            PASSWORD="$KEYSTORE_PASSWORD"
+            echo "Signing with the keystore from repository secrets."
+          else
+            PASSWORD="$(openssl rand -hex 24)"
+            keytool -genkeypair -v -storetype PKCS12 -keystore release/reader.jks \
+              -alias reader_alias -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$PASSWORD" -keypass "$PASSWORD" \
+              -dname "CN=Twine private build"
+            echo "::warning::No PRIVATE_KEYSTORE_* secrets set; signed with a one-off key. Later builds will not install over this one."
+          fi
+          echo "::add-mask::$PASSWORD"
+          echo "ORG_GRADLE_PROJECT_READER_KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_READER_KEY_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_VERSION_CODE=$(date -u +%y%m%d%H)" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_VERSION_NAME=private-$(date -u +%Y%m%d)-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Build FOSS release APK
+        run: ./gradlew --no-daemon androidApp:assembleFossRelease -Ptwine.isFoss=true
+
+      - name: Verify signature
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$APKSIGNER" verify --print-certs androidApp/build/outputs/apk/foss/release/androidApp-foss-release.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: twine-private-release-apk
+          path: androidApp/build/outputs/apk/foss/release/androidApp-foss-release.apk
+          retention-days: 14
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f release/reader.jks

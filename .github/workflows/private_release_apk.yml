@@ -44,7 +44,7 @@ jobs:
           echo "ORG_GRADLE_PROJECT_READER_KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_READER_KEY_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_VERSION_CODE=$(date -u +%y%m%d%H)" >> "$GITHUB_ENV"
-          echo "ORG_GRADLE_PROJECT_VERSION_NAME=private-$(date -u +%Y%m%d)-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_VERSION_NAME=1.0.0-private.$(date -u +%Y%m%d).${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
       - name: Build FOSS release APK
         run: ./gradlew --no-daemon androidApp:assembleFossRelease -Ptwine.isFoss=true

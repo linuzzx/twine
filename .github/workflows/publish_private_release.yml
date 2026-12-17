@@ -1,11 +1,8 @@
 name: Publish Private Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      run_id:
-        description: "Run ID of a successful Private Release APK build"
-        required: true
+  push:
+    tags: [ 'publish-private-*' ]
 
 permissions:
   contents: write
@@ -16,8 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RUN_ID: ${{ inputs.run_id }}
     steps:
+      - name: Read build run ID from tag
+        run: echo "RUN_ID=${GITHUB_REF_NAME#publish-private-}" >> "$GITHUB_ENV"
+
       - name: Download APK from build run
         run: gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n twine-private-release-apk -D apk
 

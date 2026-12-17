@@ -27,10 +27,12 @@ import io.ktor.client.plugins.resources.Resources
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.core.toByteArray
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -214,5 +216,167 @@ class FullArticleFetcherTest {
     val result = fetcher.fetch("https://example.com/article", remoteId = "42")
 
     assertTrue(result.isFailure)
+  }
+
+  @Test
+  fun blockedPageFallsBackToArchiveToday() = runTest {
+    val requestedUrls = mutableListOf<String>()
+    val fetcher =
+      fetcherServingHosts(
+        pages =
+          mapOf(
+            "www.example.com" to CONSENT_PAGE,
+            "archive.ph" to articlePage("Archived article body"),
+          ),
+        requestedUrls = requestedUrls,
+      )
+
+    val body = fetcher.fetch(ARTICLE_URL, allowArchiveFallback = true).getOrThrow()
+
+    assertTrue(body.contains("Archived article body"))
+    assertTrue(requestedUrls.any { it.startsWith("https://archive.ph/newest/") })
+    assertFalse(requestedUrls.any { it.contains("archive.org") })
+  }
+
+  @Test
+  fun readableArticleDoesNotQueryArchives() = runTest {
+    val requestedUrls = mutableListOf<String>()
+    val fetcher =
+      fetcherServingHosts(
+        pages = mapOf("www.example.com" to articlePage("Original article body")),
+        requestedUrls = requestedUrls,
+      )
+
+    val body = fetcher.fetch(ARTICLE_URL, allowArchiveFallback = true).getOrThrow()
+
+    assertTrue(body.contains("Original article body"))
+    assertEquals(listOf("www.example.com"), requestedUrls.map { hostOf(it) }.distinct())
+  }
+
+  @Test
+  fun archiveFallbackIsOffByDefault() = runTest {
+    val requestedUrls = mutableListOf<String>()
+    val fetcher =
+      fetcherServingHosts(
+        pages =
+          mapOf(
+            "www.example.com" to CONSENT_PAGE,
+            "archive.ph" to articlePage("Archived article body"),
+          ),
+        requestedUrls = requestedUrls,
+      )
+
+    val body = fetcher.fetch(ARTICLE_URL).getOrThrow()
+
+    assertTrue(body.contains("Zustimmung"))
+    assertEquals(listOf("www.example.com"), requestedUrls.map { hostOf(it) }.distinct())
+  }
+
+  @Test
+  fun missingArchiveTodaySnapshotFallsBackToWayback() = runTest {
+    val requestedUrls = mutableListOf<String>()
+    val fetcher =
+      fetcherServingHosts(
+        pages =
+          mapOf(
+            "www.example.com" to CONSENT_PAGE,
+            "archive.org" to WAYBACK_AVAILABLE_RESPONSE,
+            "web.archive.org" to articlePage("Wayback article body"),
+          ),
+        requestedUrls = requestedUrls,
+      )
+
+    val body = fetcher.fetch(ARTICLE_URL, allowArchiveFallback = true).getOrThrow()
+
+    assertTrue(body.contains("Wayback article body"))
+    assertTrue(
+      requestedUrls.any {
+        it.startsWith("https://web.archive.org/web/20261217083000id_/") &&
+          it.endsWith("www.example.com/politik/maut")
+      }
+    )
+  }
+
+  @Test
+  fun archivesWithoutArticleKeepOriginalPage() = runTest {
+    val fetcher =
+      fetcherServingHosts(
+        pages =
+          mapOf(
+            "www.example.com" to CONSENT_PAGE,
+            "archive.ph" to "<html><body><p>Please complete the security check.</p></body></html>",
+            "archive.org" to """{"url": "x", "archived_snapshots": {}}""",
+          )
+      )
+
+    val body = fetcher.fetch(ARTICLE_URL, allowArchiveFallback = true).getOrThrow()
+
+    assertTrue(body.contains("Zustimmung"))
+  }
+
+  private fun fetcherServingHosts(
+    pages: Map<String, String>,
+    requestedUrls: MutableList<String> = mutableListOf(),
+  ): FullArticleFetcher {
+    val dispatchersProvider = TestDispatchersProvider()
+    val httpClient =
+      HttpClient(MockEngine) {
+        install(Resources)
+        engine {
+          dispatcher = dispatchersProvider.io
+          addHandler { request ->
+            requestedUrls += request.url.toString()
+            val body = pages[request.url.host]
+            if (body == null) {
+              respond(content = "", status = HttpStatusCode.NotFound)
+            } else {
+              val contentType =
+                if (request.url.host == "archive.org") ContentType.Application.Json
+                else ContentType.Text.Html
+              respond(
+                content = ByteReadChannel(body.toByteArray()),
+                headers = headersOf(HttpHeaders.ContentType, contentType.toString()),
+              )
+            }
+          }
+        }
+      }
+    val userProvider: suspend () -> User? = { null }
+
+    return FullArticleFetcher(
+      user = userProvider,
+      httpClient = httpClient,
+      minifluxSource =
+        MinifluxSource(
+          appHttpClient = httpClient,
+          user = userProvider,
+          dispatchersProvider = dispatchersProvider,
+        ),
+      dispatchersProvider = dispatchersProvider,
+    )
+  }
+
+  private fun hostOf(url: String): String = url.substringAfter("://").substringBefore("/")
+
+  private fun articlePage(marker: String): String {
+    val paragraph =
+      "The council approved the new budget after a long debate about schools and roads. "
+        .repeat(2)
+    val paragraphs = (1..20).joinToString("\n") { "<p>$paragraph</p>" }
+    return "<html><body><article><p>$marker</p>$paragraphs</article></body></html>"
+  }
+
+  private companion object {
+    const val CONSENT_PAGE =
+      "<html><body><h1>Zustimmung</h1>" +
+        "<p>Wir verwenden Cookies. Bitte stimmen Sie zu oder lesen Sie werbefrei mit Pur-Abo.</p>" +
+        "<button>Akzeptieren</button></body></html>"
+
+    const val ARTICLE_URL = "https://www.example.com/politik/maut"
+
+    const val WAYBACK_AVAILABLE_RESPONSE =
+      """{"archived_snapshots": {"closest": {"available": true, "status": "200", """ +
+        """"url": "http://web.archive.org/web/20261217083000/$ARTICLE_URL", """ +
+        """"timestamp": "20261217083000"}}}"""
   }
 }

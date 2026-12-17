@@ -26,25 +26,30 @@ import dev.sasikanth.rss.reader.core.network.miniflux.MinifluxSource
 import dev.sasikanth.rss.reader.util.DispatchersProvider
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.UserAgent
+import io.ktor.client.request.get
 import io.ktor.client.request.headers
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.charset
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.cancel
 import io.ktor.utils.io.charsets.Charsets
 import io.ktor.utils.io.charsets.decode
 import io.ktor.utils.io.readAvailable
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
 import me.tatarka.inject.annotations.Inject
 
@@ -72,6 +77,31 @@ class FullArticleFetcher(
         HttpStatusCode.NotAcceptable,
         HttpStatusCode.TooManyRequests,
       )
+
+    private const val ARCHIVE_TODAY_NEWEST_URL = "https://archive.ph/newest/"
+    private const val WAYBACK_AVAILABILITY_URL = "https://archive.org/wayback/available?url="
+    private const val WAYBACK_SNAPSHOT_URL = "https://web.archive.org/web/"
+    private val WAYBACK_TIMESTAMP_REGEX = Regex("\"timestamp\"\\s*:\\s*\"(\\d{14})\"")
+    private val ARCHIVE_TIMEOUT = 20.seconds
+    private const val MIN_PARAGRAPH_LENGTH = 40
+    private const val MIN_ARTICLE_TEXT_LENGTH = 1500
+    private const val MAX_BLOCKED_PAGE_TEXT_LENGTH = 4000
+    private const val MIN_ARCHIVE_TEXT_LENGTH = 1000
+    private const val MIN_ARCHIVE_TEXT_GAIN = 500
+    private val BLOCKED_PAGE_MARKERS =
+      listOf(
+        "consent",
+        "cookie",
+        "zustimm",
+        "einwillig",
+        "werbefrei",
+        "pur-abo",
+        "abonnieren",
+        "abonnement",
+        "paywall",
+        "subscribe",
+        "subscription",
+      )
   }
 
   private val fullArticleHttpClient by lazy {
@@ -84,7 +114,11 @@ class FullArticleFetcher(
 
   private val fallbackHttpClient by lazy { httpClient.config { followRedirects = true } }
 
-  suspend fun fetch(url: String, remoteId: String? = null): Result<String> {
+  suspend fun fetch(
+    url: String,
+    remoteId: String? = null,
+    allowArchiveFallback: Boolean = false,
+  ): Result<String> {
     return withContext(dispatchersProvider.io) {
       try {
         fetchSemaphore.withPermit {
@@ -96,6 +130,9 @@ class FullArticleFetcher(
                 user.serviceType == ServiceType.MINIFLUX -> {
                 val content = minifluxSource.fetchEntryContent(remoteId.toLong()).content
                 cleanHtml(content)
+              }
+              allowArchiveFallback -> {
+                fetchWithArchiveFallback(url)
               }
               else -> {
                 fetchFullArticleByUrl(url)
@@ -119,6 +156,86 @@ class FullArticleFetcher(
       // Some CDNs reject the spoofed desktop browser headers, usually because the
       // Chrome version we pretend to be has since gone stale. Retry as ourselves.
       fetchArticleHtml(url, spoofBrowser = false)
+    }
+  }
+
+  private suspend fun fetchWithArchiveFallback(url: String): String {
+    val original =
+      try {
+        fetchFullArticleByUrl(url)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        null
+      }
+
+    val originalTextLength = original?.let(::articleTextLength) ?: 0
+    if (original != null && !isBlockedOrThin(original, originalTextLength)) {
+      return original
+    }
+
+    val minArchiveTextLength =
+      maxOf(MIN_ARCHIVE_TEXT_LENGTH, originalTextLength + MIN_ARCHIVE_TEXT_GAIN)
+
+    val archived =
+      fetchArchivedArticle("$ARCHIVE_TODAY_NEWEST_URL$url", minArchiveTextLength)
+        ?: waybackSnapshotUrl(url)?.let { fetchArchivedArticle(it, minArchiveTextLength) }
+
+    return archived ?: original ?: throw Exception("Failed to fetch article: $url")
+  }
+
+  private fun isBlockedOrThin(html: String, textLength: Int): Boolean {
+    if (textLength < MIN_ARTICLE_TEXT_LENGTH) return true
+    if (textLength >= MAX_BLOCKED_PAGE_TEXT_LENGTH) return false
+
+    val text = Ksoup.parse(html).body().text().lowercase()
+    return BLOCKED_PAGE_MARKERS.any { text.contains(it) }
+  }
+
+  private suspend fun fetchArchivedArticle(archiveUrl: String, minTextLength: Int): String? {
+    val html =
+      try {
+        withTimeoutOrNull(ARCHIVE_TIMEOUT) { fetchFullArticleByUrl(archiveUrl) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        null
+      } ?: return null
+
+    val article = removeArchiveToolbar(html)
+    return article.takeIf { articleTextLength(it) >= minTextLength }
+  }
+
+  private suspend fun waybackSnapshotUrl(url: String): String? {
+    return try {
+      withTimeoutOrNull(ARCHIVE_TIMEOUT) {
+        val response =
+          fallbackHttpClient.get("$WAYBACK_AVAILABILITY_URL${url.encodeURLParameter()}")
+        if (!response.status.isSuccess()) return@withTimeoutOrNull null
+
+        val timestamp =
+          WAYBACK_TIMESTAMP_REGEX.find(response.bodyAsText())?.groupValues?.get(1)
+            ?: return@withTimeoutOrNull null
+        "$WAYBACK_SNAPSHOT_URL${timestamp}id_/$url"
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      null
+    }
+  }
+
+  private fun removeArchiveToolbar(html: String): String {
+    val document = Ksoup.parse(html)
+    val toolbar = document.getElementById("HEADER") ?: return html
+    toolbar.remove()
+    return document.html()
+  }
+
+  private fun articleTextLength(html: String): Int {
+    return Ksoup.parse(html).body().select("p, div, li, blockquote, td").sumOf { element ->
+      val length = element.ownText().trim().length
+      if (length >= MIN_PARAGRAPH_LENGTH) length else 0
     }
   }
 

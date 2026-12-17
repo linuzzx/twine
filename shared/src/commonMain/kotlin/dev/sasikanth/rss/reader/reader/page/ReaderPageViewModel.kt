@@ -272,7 +272,10 @@ class ReaderPageViewModel(
 
       isFetchingFullArticle.value = true
       try {
-        val article = fullArticleFetcher.fetch(readerPost.link, readerPost.remoteId).getOrNull()
+        val article =
+          fullArticleFetcher
+            .fetch(readerPost.link, readerPost.remoteId, allowArchiveFallback = true)
+            .getOrNull()
         if (article.isNullOrBlank()) {
           return@launch
         }

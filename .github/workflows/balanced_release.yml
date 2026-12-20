@@ -22,6 +22,8 @@ env:
   UPSTREAM_BRANCH: main
   FEATURE_BRANCH: balanced-home-feed
   EXTRA_BRANCHES: archive-fallback
+  # Only this ABI is built and published (arm64-v8a covers current phones).
+  ANDROID_ABI: arm64-v8a
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
@@ -110,14 +112,14 @@ jobs:
 
       - name: Build FOSS release APK
         if: steps.merge.outputs.skip == 'false'
-        run: ./gradlew --no-daemon androidApp:assembleFossRelease -Ptwine.isFoss=true
+        run: ./gradlew --no-daemon androidApp:assembleFossRelease -Ptwine.isFoss=true -Pandroid.injected.build.abi="$ANDROID_ABI"
 
       - name: Verify signature
         if: steps.merge.outputs.skip == 'false'
         run: |
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           shopt -s nullglob
-          APKS=(androidApp/build/outputs/apk/foss/release/androidApp-foss-*release.apk)
+          APKS=(androidApp/build/outputs/apk/foss/release/androidApp-foss-"$ANDROID_ABI"-release.apk)
           if [ ${#APKS[@]} -eq 0 ]; then
             echo "::error::No FOSS release APK found"
             ls -R androidApp/build/outputs/apk || true
@@ -136,11 +138,10 @@ jobs:
           FEATURE_SHA: ${{ steps.merge.outputs.feature_sha }}
           EXTRA_NOTES: ${{ steps.merge.outputs.extra_notes }}
         run: |
-          # Upstream builds one APK per ABI (androidApp-foss-<abi>-release.apk);
-          # older builds produced a single androidApp-foss-release.apk.
+          # Upstream builds one APK per ABI (androidApp-foss-<abi>-release.apk).
           shopt -s nullglob
           ASSETS=()
-          for apk in androidApp/build/outputs/apk/foss/release/androidApp-foss-*release.apk; do
+          for apk in androidApp/build/outputs/apk/foss/release/androidApp-foss-"$ANDROID_ABI"-release.apk; do
             name="$(basename "$apk" .apk)"
             abi="${name#androidApp-foss-}"
             abi="${abi%release}"

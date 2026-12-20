@@ -116,7 +116,17 @@ jobs:
         if: steps.merge.outputs.skip == 'false'
         run: |
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
-          "$APKSIGNER" verify --print-certs androidApp/build/outputs/apk/foss/release/androidApp-foss-release.apk
+          shopt -s nullglob
+          APKS=(androidApp/build/outputs/apk/foss/release/androidApp-foss-*release.apk)
+          if [ ${#APKS[@]} -eq 0 ]; then
+            echo "::error::No FOSS release APK found"
+            ls -R androidApp/build/outputs/apk || true
+            exit 1
+          fi
+          for apk in "${APKS[@]}"; do
+            echo "== $apk"
+            "$APKSIGNER" verify --print-certs "$apk"
+          done
 
       - name: Publish release
         if: steps.merge.outputs.skip == 'false'
@@ -126,10 +136,21 @@ jobs:
           FEATURE_SHA: ${{ steps.merge.outputs.feature_sha }}
           EXTRA_NOTES: ${{ steps.merge.outputs.extra_notes }}
         run: |
-          APK="twine-$VERSION_NAME-foss.apk"
-          cp androidApp/build/outputs/apk/foss/release/androidApp-foss-release.apk "$APK"
+          # Upstream builds one APK per ABI (androidApp-foss-<abi>-release.apk);
+          # older builds produced a single androidApp-foss-release.apk.
+          shopt -s nullglob
+          ASSETS=()
+          for apk in androidApp/build/outputs/apk/foss/release/androidApp-foss-*release.apk; do
+            name="$(basename "$apk" .apk)"
+            abi="${name#androidApp-foss-}"
+            abi="${abi%release}"
+            abi="${abi%-}"
+            out="twine-$VERSION_NAME-foss${abi:+-$abi}.apk"
+            cp "$apk" "$out"
+            ASSETS+=("$out")
+          done
           gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
-          gh release create "$TAG" "$APK" -R "$GITHUB_REPOSITORY" \
+          gh release create "$TAG" "${ASSETS[@]}" -R "$GITHUB_REPOSITORY" \
             --target "$FEATURE_SHA" \
             --latest \
             --title "Twine $VERSION_NAME" \

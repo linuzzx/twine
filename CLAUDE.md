@@ -18,13 +18,15 @@ Ablauf:
 1. Checkt `balanced-home-feed` aus und mergt `msasikanth/twine@main` und danach alle Branches aus `EXTRA_BRANCHES` (derzeit `archive-fallback`) hinein (nur im Runner, es wird nichts gepusht).
 2. Tag `balanced-<upstream-sha7>-<feature-sha7>-<extra-sha7…>`; existiert ein Release mit diesem Tag schon, wird übersprungen.
 3. Führt `:core:network:jvmTest` aus, baut `androidApp:assembleFossRelease -Ptwine.isFoss=true`, prüft die Signatur mit `apksigner`.
-4. Veröffentlicht einen GitHub-Release (Latest) mit `twine-<version>-foss.apk`. Ziel-Commit ist der Kopf von `balanced-home-feed`; die Upstream-Commit-ID steht in den Release-Notes.
+4. Veröffentlicht einen GitHub-Release (Latest) mit einer APK pro ABI (`twine-<version>-foss-<abi>.apk`, z. B. `arm64-v8a` für aktuelle Handys; Upstream baut seit den TTS-Splits keine Universal-APK mehr). Ziel-Commit ist der Kopf von `balanced-home-feed`; die Upstream-Commit-ID steht in den Release-Notes.
 
 Version: `versionName = <letzter Upstream-Release-Tag>-balanced.<YYYYMMDDHHMM>` (Fallback `1.0.0`), `versionCode = yyMMddHH` (UTC). Das Desktop-Modul verlangt einen rein numerischen Teil vor dem ersten `-`, deshalb dieses Format beibehalten.
 
 Weitere eigene Feature-Branches in `EXTRA_BRANCHES` (leerzeichengetrennt) eintragen.
 
 Bei Merge-Konflikt schlägt der Lauf fehl. Lösung: Upstream-`main` von Hand in den betroffenen Branch mergen, Konflikte lösen, pushen, Workflow erneut starten.
+
+Kollidiert eine eigene SQLDelight-Migration (`core/data/src/commonMain/sqldelight/migrations/<n>.sqm`, add/add-Konflikt) mit einer neuen Upstream-Migration, die eigene auf die nächste freie Nummer umbenennen. Die installierte private APK kann danach nicht sauber aktualisiert werden (ihre Datenbank hat die alte Nummer schon ausgeführt): App neu installieren. So geschehen im Dezember 2026, `websiteHost` ist seitdem Migration 79.
 
 ## Signierung
 

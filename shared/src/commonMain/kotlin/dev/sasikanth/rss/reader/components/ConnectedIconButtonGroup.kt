@@ -25,8 +25,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -52,8 +53,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.LocalTranslucentStyles
@@ -67,7 +70,10 @@ enum class ConnectedButtonPosition {
 }
 
 @Composable
-fun ConnectedIconButtonGroup(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun ConnectedIconButtonGroup(
+  modifier: Modifier = Modifier,
+  content: @Composable RowScope.() -> Unit,
+) {
   Row(
     modifier = modifier,
     verticalAlignment = Alignment.CenterVertically,
@@ -88,9 +94,13 @@ fun ConnectedIconButton(
   selected: Boolean = false,
   showBadge: Boolean = false,
   badgeColor: Color = AppTheme.colorScheme.error,
+  width: Dp = 42.dp,
+  height: Dp = 40.dp,
+  iconSize: Dp = 20.dp,
+  unselectedContainerColor: Color = LocalTranslucentStyles.current.default.background,
+  unselectedContentColor: Color = AppTheme.colorScheme.onSurface,
   overlay: (@Composable () -> Unit)? = null,
 ) {
-  val translucentStyle = LocalTranslucentStyles.current
   val colorScheme = AppTheme.colorScheme
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
@@ -100,7 +110,7 @@ fun ConnectedIconButton(
       targetValue =
         when {
           isPressed -> 4.dp
-          selected -> 20.dp
+          selected -> height / 2
           else -> 8.dp
         }
     )
@@ -131,7 +141,7 @@ fun ConnectedIconButton(
         if (selected) {
           colorScheme.primaryContainer
         } else {
-          translucentStyle.default.background
+          unselectedContainerColor
         }
     )
   val contentColor by
@@ -140,7 +150,7 @@ fun ConnectedIconButton(
         if (selected) {
           colorScheme.onPrimaryContainer
         } else {
-          colorScheme.onSurface
+          unselectedContentColor
         }
     )
   val indication = remember(contentColor) { twineSoftPressIndication(color = { contentColor }) }
@@ -151,7 +161,7 @@ fun ConnectedIconButton(
   Box(modifier = modifier) {
     Box(
       modifier =
-        Modifier.size(width = 42.dp, height = 40.dp)
+        Modifier.size(width = width, height = height)
           .clip(shape)
           .drawBehind { drawRect(containerColor) }
           .clickable(
@@ -171,7 +181,7 @@ fun ConnectedIconButton(
         contentAlignment = Alignment.Center,
       ) {
         Icon(
-          modifier = Modifier.requiredSize(20.dp),
+          modifier = Modifier.requiredSize(iconSize),
           imageVector = icon,
           contentDescription = null,
           tint = contentColor,
@@ -260,12 +270,17 @@ fun ConnectedLabelButton(
   val indication = remember(contentColor) { twineSoftPressIndication(color = { contentColor }) }
 
   val startPadding = if (position == ConnectedButtonPosition.Leading) 14.dp else 12.dp
-  val endPadding = if (position == ConnectedButtonPosition.Trailing) 14.dp else 10.dp
+  val endPadding =
+    when {
+      position == ConnectedButtonPosition.Trailing -> 14.dp
+      trailingIcon != null -> 10.dp
+      else -> 12.dp
+    }
 
-  Box(modifier = modifier) {
+  Box(modifier = modifier, propagateMinConstraints = true) {
     Row(
       modifier =
-        Modifier.height(40.dp)
+        Modifier.heightIn(min = 40.dp)
           .clip(shape)
           .drawBehind { drawRect(containerColor) }
           .clickable(
@@ -274,9 +289,13 @@ fun ConnectedLabelButton(
             indication = indication,
             onClick = onClick,
           )
-          .semantics { role = Role.Button }
+          .semantics {
+            role = Role.Button
+            this.selected = selected
+          }
           .padding(start = startPadding, end = endPadding),
       verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
     ) {
       Text(
         text = text,

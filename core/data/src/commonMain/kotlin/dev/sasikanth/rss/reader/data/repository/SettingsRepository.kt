@@ -27,6 +27,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.sasikanth.rss.reader.app.AppIcon
 import dev.sasikanth.rss.reader.app.AppInfo
 import dev.sasikanth.rss.reader.app.LegacyAppIcon
+import dev.sasikanth.rss.reader.core.model.local.DrawerNavigationItem
+import dev.sasikanth.rss.reader.core.model.local.NavigationDrawerConfig
 import dev.sasikanth.rss.reader.core.model.local.PostsSortOrder
 import dev.sasikanth.rss.reader.core.model.local.PostsType
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
@@ -67,6 +69,9 @@ class SettingsRepository(
   private val markPostsAsReadOnKey = stringPreferencesKey("mark_posts_as_read_on")
   private val confirmMarkAllAsReadKey = booleanPreferencesKey("confirm_mark_all_as_read")
   private val audioMarkAsReadThresholdKey = stringPreferencesKey("audio_mark_as_read_threshold")
+  private val audioSeekForwardSecondsKey = intPreferencesKey("audio_seek_forward_seconds")
+  private val audioSeekBackwardSecondsKey = intPreferencesKey("audio_seek_backward_seconds")
+  private val articleTtsVoiceIdKey = intPreferencesKey("article_tts_voice_id")
   private val homeViewModeKey = stringPreferencesKey("home_view_mode")
   private val readerFontScaleFactorKey = floatPreferencesKey("reader_font_scale")
   private val readerLineHeightScaleFactorKey = floatPreferencesKey("reader_line_height_scale")
@@ -78,6 +83,8 @@ class SettingsRepository(
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
   private val downloadFullContentKey = booleanPreferencesKey("download_full_content")
+  private val autoDeletePlayedAudioDownloadsKey =
+    booleanPreferencesKey("auto_delete_played_audio_downloads")
   private val lastReviewPromptDateKey = longPreferencesKey("last_review_prompt_date")
   private val installDateKey = longPreferencesKey("install_date")
   private val userSessionCountKey = intPreferencesKey("user_session_count")
@@ -85,11 +92,17 @@ class SettingsRepository(
   private val isOnboardingDoneKey = booleanPreferencesKey("is_onboarding_done_v2")
   private val discoveryFeedsLastFetchTimeKey = longPreferencesKey("discovery_feeds_last_fetch_time")
   private val discoveryFeedsCacheKey = stringPreferencesKey("discovery_feeds_cache")
+  private val discoveryCollectionsLastFetchTimeKey =
+    longPreferencesKey("discovery_collections_last_fetch_time")
+  private val discoveryCollectionsCacheKey = stringPreferencesKey("discovery_collections_cache")
   private val showPinnedSourcesKey = booleanPreferencesKey("show_pinned_sources")
   private val showFeaturedSectionKey = booleanPreferencesKey("show_featured_section")
   private val lastSeenChangelogVersionKey = stringPreferencesKey("last_seen_changelog_version")
   private val defaultSourceIdKey = stringPreferencesKey("default_source_id")
   private val dailyReadingGoalKey = intPreferencesKey("daily_reading_goal")
+  private val navigationDrawerOrderKey = stringPreferencesKey("pref_navigation_drawer_order")
+  private val navigationDrawerHiddenItemsKey =
+    stringPreferencesKey("pref_navigation_drawer_hidden_items")
 
   val browserType: Flow<BrowserType> =
     dataStore.data
@@ -197,6 +210,23 @@ class SettingsRepository(
       }
       .distinctUntilChanged()
 
+  val audioSeekForwardDuration: Flow<AudioSeekDuration> =
+    dataStore.data
+      .map { preferences -> AudioSeekDuration.fromSeconds(preferences[audioSeekForwardSecondsKey]) }
+      .distinctUntilChanged()
+
+  val audioSeekBackwardDuration: Flow<AudioSeekDuration> =
+    dataStore.data
+      .map { preferences ->
+        AudioSeekDuration.fromSeconds(preferences[audioSeekBackwardSecondsKey])
+      }
+      .distinctUntilChanged()
+
+  val articleTtsVoiceId: Flow<Int> =
+    dataStore.data
+      .map { preferences -> preferences[articleTtsVoiceIdKey] ?: 0 }
+      .distinctUntilChanged()
+
   val homeViewMode: Flow<HomeViewMode> =
     dataStore.data
       .map { preferences -> mapToHomeViewMode(preferences[homeViewModeKey]) }
@@ -254,6 +284,11 @@ class SettingsRepository(
       .map { preferences -> preferences[downloadFullContentKey] ?: false }
       .distinctUntilChanged()
 
+  val autoDeletePlayedAudioDownloads: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[autoDeletePlayedAudioDownloadsKey] ?: true }
+      .distinctUntilChanged()
+
   val lastReviewPromptDate: Flow<Instant?> =
     dataStore.data
       .map { preferences ->
@@ -286,6 +321,16 @@ class SettingsRepository(
       }
       .distinctUntilChanged()
 
+  val discoveryCollectionsCache: Flow<Pair<Instant?, String?>> =
+    dataStore.data
+      .map { preferences ->
+        val lastFetchTime =
+          preferences[discoveryCollectionsLastFetchTimeKey]?.let(Instant::fromEpochMilliseconds)
+        val cache = preferences[discoveryCollectionsCacheKey]
+        lastFetchTime to cache
+      }
+      .distinctUntilChanged()
+
   val lastSeenChangelogVersion: Flow<String?> =
     dataStore.data
       .map { preferences -> preferences[lastSeenChangelogVersionKey] }
@@ -297,6 +342,16 @@ class SettingsRepository(
   val dailyReadingGoal: Flow<Int> =
     dataStore.data
       .map { preferences -> preferences[dailyReadingGoalKey] ?: 0 }
+      .distinctUntilChanged()
+
+  val navigationDrawerConfig: Flow<NavigationDrawerConfig> =
+    dataStore.data
+      .map { preferences ->
+        mapToNavigationDrawerConfig(
+          orderPref = preferences[navigationDrawerOrderKey],
+          hiddenPref = preferences[navigationDrawerHiddenItemsKey],
+        )
+      }
       .distinctUntilChanged()
 
   suspend fun enableAutoSyncImmediate(): Boolean {
@@ -394,6 +449,18 @@ class SettingsRepository(
     dataStore.edit { preferences -> preferences[audioMarkAsReadThresholdKey] = value.name }
   }
 
+  suspend fun updateAudioSeekForwardDuration(value: AudioSeekDuration) {
+    dataStore.edit { preferences -> preferences[audioSeekForwardSecondsKey] = value.seconds }
+  }
+
+  suspend fun updateAudioSeekBackwardDuration(value: AudioSeekDuration) {
+    dataStore.edit { preferences -> preferences[audioSeekBackwardSecondsKey] = value.seconds }
+  }
+
+  suspend fun updateArticleTtsVoiceId(voiceId: Int) {
+    dataStore.edit { preferences -> preferences[articleTtsVoiceIdKey] = voiceId }
+  }
+
   suspend fun updateHomeViewMode(value: HomeViewMode) {
     dataStore.edit { preferences -> preferences[homeViewModeKey] = value.name }
   }
@@ -446,6 +513,10 @@ class SettingsRepository(
     dataStore.edit { preferences -> preferences[downloadFullContentKey] = value }
   }
 
+  suspend fun toggleAutoDeletePlayedAudioDownloads(value: Boolean) {
+    dataStore.edit { preferences -> preferences[autoDeletePlayedAudioDownloadsKey] = value }
+  }
+
   suspend fun updateLastReviewPromptDate(value: Instant) {
     dataStore.edit { preferences ->
       preferences[lastReviewPromptDateKey] = value.toEpochMilliseconds()
@@ -470,6 +541,13 @@ class SettingsRepository(
     }
   }
 
+  suspend fun updateDiscoveryCollectionsCache(cache: String, lastFetchTime: Instant) {
+    dataStore.edit { preferences ->
+      preferences[discoveryCollectionsCacheKey] = cache
+      preferences[discoveryCollectionsLastFetchTimeKey] = lastFetchTime.toEpochMilliseconds()
+    }
+  }
+
   suspend fun updateLastSeenChangelogVersion(versionName: String) {
     dataStore.edit { preferences -> preferences[lastSeenChangelogVersionKey] = versionName }
   }
@@ -488,6 +566,37 @@ class SettingsRepository(
     dataStore.edit { preferences -> preferences[dailyReadingGoalKey] = goal.coerceIn(0, 100) }
   }
 
+  suspend fun updateNavigationDrawerOrder(order: List<DrawerNavigationItem>) {
+    val normalized = NavigationDrawerConfig(order = order).normalized()
+    dataStore.edit { preferences ->
+      preferences[navigationDrawerOrderKey] = normalized.order.joinToString(",") { it.name }
+    }
+  }
+
+  suspend fun toggleNavigationDrawerItemVisibility(item: DrawerNavigationItem, visible: Boolean) {
+    dataStore.edit { preferences ->
+      val current =
+        mapToNavigationDrawerConfig(
+            orderPref = preferences[navigationDrawerOrderKey],
+            hiddenPref = preferences[navigationDrawerHiddenItemsKey],
+          )
+          .hiddenItems
+      val updated = if (visible) current - item else current + item
+      if (updated.isEmpty()) {
+        preferences.remove(navigationDrawerHiddenItemsKey)
+      } else {
+        preferences[navigationDrawerHiddenItemsKey] = updated.joinToString(",") { it.name }
+      }
+    }
+  }
+
+  suspend fun resetNavigationDrawerConfig() {
+    dataStore.edit { preferences ->
+      preferences.remove(navigationDrawerOrderKey)
+      preferences.remove(navigationDrawerHiddenItemsKey)
+    }
+  }
+
   suspend fun clear() {
     dataStore.edit { it.clear() }
   }
@@ -504,6 +613,8 @@ class SettingsRepository(
     dataStore.edit { preferences ->
       preferences.remove(discoveryFeedsCacheKey)
       preferences.remove(discoveryFeedsLastFetchTimeKey)
+      preferences.remove(discoveryCollectionsCacheKey)
+      preferences.remove(discoveryCollectionsLastFetchTimeKey)
     }
   }
 
@@ -602,10 +713,6 @@ class SettingsRepository(
   }
 
   /**
-   * Rewrites a stored [LegacyAppIcon] to its replacement, returning it so callers can re-apply the
-   * icon. Returns null once the stored value is already current.
-   */
-  /**
    * The fav icon setting used to override every feed. Feeds own that choice now, so the setting's
    * value is written to the existing feeds once and then only applies to newly added ones.
    */
@@ -617,11 +724,9 @@ class SettingsRepository(
     return preferences[showFeedFavIconKey] ?: true
   }
 
-  suspend fun migrateLegacyAppIcon(): AppIcon? {
-    val stored = dataStore.data.first()[appIconKey]
-    val replacement =
-      runCatching { LegacyAppIcon.valueOf(stored.orEmpty()) }.getOrNull()?.replacement
-    return replacement?.also { updateAppIcon(it) }
+  suspend fun pendingLegacyAppIcon(): LegacyAppIcon? {
+    val stored = dataStore.data.first()[appIconKey] ?: return null
+    return runCatching { LegacyAppIcon.valueOf(stored) }.getOrNull()
   }
 
   private fun mapToAppIcon(pref: String?): AppIcon {
@@ -629,6 +734,33 @@ class SettingsRepository(
     return runCatching { AppIcon.valueOf(pref) }
       .recoverCatching { LegacyAppIcon.valueOf(pref).replacement }
       .getOrDefault(AppIcon.Default)
+  }
+
+  private fun mapToNavigationDrawerConfig(
+    orderPref: String?,
+    hiddenPref: String?,
+  ): NavigationDrawerConfig {
+    val parsedOrder =
+      orderPref
+        ?.split(",")
+        ?.mapNotNull { token ->
+          val trimmed = token.trim()
+          if (trimmed.isEmpty()) null
+          else runCatching { DrawerNavigationItem.valueOf(trimmed) }.getOrNull()
+        }
+        ?.takeIf { it.isNotEmpty() } ?: NavigationDrawerConfig.DefaultOrder
+
+    val parsedHidden =
+      hiddenPref
+        ?.split(",")
+        ?.mapNotNull { token ->
+          val trimmed = token.trim()
+          if (trimmed.isEmpty()) null
+          else runCatching { DrawerNavigationItem.valueOf(trimmed) }.getOrNull()
+        }
+        ?.toSet() ?: emptySet()
+
+    return NavigationDrawerConfig(order = parsedOrder, hiddenItems = parsedHidden).normalized()
   }
 }
 
@@ -663,6 +795,24 @@ enum class AudioMarkAsReadThreshold(val value: Float) {
   SeventyFive(0.75f),
   Ninety(0.90f),
   Hundred(1f),
+}
+
+enum class AudioSeekDuration(val seconds: Int) {
+  Five(5),
+  Ten(10),
+  Fifteen(15),
+  Twenty(20),
+  Thirty(30);
+
+  val millis: Long
+    get() = seconds * 1_000L
+
+  companion object {
+    val Default: AudioSeekDuration = Thirty
+
+    fun fromSeconds(seconds: Int?): AudioSeekDuration =
+      entries.firstOrNull { it.seconds == seconds } ?: Default
+  }
 }
 
 enum class HomeViewMode {

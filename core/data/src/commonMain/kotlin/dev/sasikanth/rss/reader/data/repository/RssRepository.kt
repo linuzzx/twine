@@ -21,7 +21,6 @@ import androidx.paging.PagingState
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOne
-import app.cash.sqldelight.paging3.QueryPagingSource
 import dev.sasikanth.rss.reader.core.base.widget.WidgetUpdater
 import dev.sasikanth.rss.reader.core.model.local.Feed
 import dev.sasikanth.rss.reader.core.model.local.FeedGroup
@@ -53,6 +52,7 @@ import dev.sasikanth.rss.reader.data.database.FeedQueries
 import dev.sasikanth.rss.reader.data.database.PostContentQueries
 import dev.sasikanth.rss.reader.data.database.PostQueries
 import dev.sasikanth.rss.reader.data.database.PostSearchFTSQueries
+import dev.sasikanth.rss.reader.data.database.ReadOnlyQueryPagingSource
 import dev.sasikanth.rss.reader.data.database.ReadingHistoryQueries
 import dev.sasikanth.rss.reader.data.database.SavedSearchQueries
 import dev.sasikanth.rss.reader.data.database.TransactionRunner
@@ -289,6 +289,7 @@ class RssRepository(
             description = postPayload.description,
             imageUrl = postPayload.imageUrl,
             audioUrl = postPayload.audioUrl,
+            audioDuration = postPayload.audioDuration,
             postDate = Instant.fromEpochMilliseconds(postPayload.date),
             createdAt = now,
             updatedAt = now,
@@ -332,6 +333,7 @@ class RssRepository(
             chaptersJson = encodedChaptersJson,
             authors = encodedAuthors,
             searchIndexVersion = CURRENT_SEARCH_INDEX_VERSION,
+            articleContentUnavailable = postPayload.fullContentUnavailable,
           )
 
           if (shouldUpdateBody) {
@@ -354,6 +356,17 @@ class RssRepository(
             )
           }
         }
+
+        preparedPosts
+          .map { it.postId }
+          .distinct()
+          .chunked(SQLITE_BATCH_SIZE)
+          .forEach { chunk ->
+            postContentQueries.markSearchIndexed(
+              version = CURRENT_SEARCH_INDEX_VERSION,
+              ids = chunk,
+            )
+          }
       }
     }
   }
@@ -790,7 +803,7 @@ class RssRepository(
     val authorNormalized = filters.author?.trim()?.lowercase().orEmpty()
 
     return if (sanitizedSearchQuery.isNotEmpty()) {
-      QueryPagingSource(
+      ReadOnlyQueryPagingSource(
         countQuery =
           postSearchFTSQueries.countSearchResults(
             searchQuery = sanitizedSearchQuery,
@@ -804,7 +817,6 @@ class RssRepository(
             dateBefore = dateBounds.before,
             authorNormalized = authorNormalized,
           ),
-        transacter = postSearchFTSQueries,
         context = dispatchersProvider.databaseRead,
         queryProvider = { limit, offset ->
           postSearchFTSQueries.search(
@@ -886,7 +898,7 @@ class RssRepository(
     } else {
       val effectiveSortOrder =
         if (sortOrder == SearchSortOrder.Relevance) SearchSortOrder.Newest else sortOrder
-      QueryPagingSource(
+      ReadOnlyQueryPagingSource(
         countQuery =
           postSearchFTSQueries.countFilteredPosts(
             isSourceIdsEmpty = sourceIds.isEmpty(),
@@ -899,7 +911,6 @@ class RssRepository(
             dateBefore = dateBounds.before,
             authorNormalized = authorNormalized,
           ),
-        transacter = postSearchFTSQueries,
         context = dispatchersProvider.databaseRead,
         queryProvider = { limit, offset ->
           postSearchFTSQueries.filteredPosts(
@@ -1132,6 +1143,12 @@ class RssRepository(
   }
 
   suspend fun clearUnreadSessionPosts() {
+    val hasPinnedPosts =
+      withContext(dispatchersProvider.databaseRead) {
+        postQueries.hasUnreadSessionPosts().executeAsOne()
+      }
+    if (!hasPinnedPosts) return
+
     withContext(dispatchersProvider.databaseWrite) {
       if (postQueries.hasUnreadSessionPosts().executeAsOne()) {
         postQueries.clearUnreadSessionPosts()
@@ -1660,6 +1677,32 @@ class RssRepository(
     }
   }
 
+  suspend fun restorePinnedSources(sources: Collection<Source>) {
+    val sourcesSnapshot = sources.toList()
+    if (sourcesSnapshot.isEmpty()) return
+
+    withContext(dispatchersProvider.databaseWrite) {
+      transactionRunner.invoke {
+        val now = Clock.System.now()
+        sourcesSnapshot.forEach { source ->
+          val pinnedAt = source.pinnedAt ?: now
+          feedQueries.updatePinnedAt(id = source.id, pinnedAt = pinnedAt, lastUpdatedAt = now)
+          feedQueries.updatedPinnedPosition(
+            pinnedPosition = source.pinnedPosition,
+            id = source.id,
+            lastUpdatedAt = now,
+          )
+          feedGroupQueries.updatePinnedAt(id = source.id, pinnedAt = pinnedAt, updatedAt = now)
+          feedGroupQueries.updatedPinnedPosition(
+            pinnedPosition = source.pinnedPosition,
+            id = source.id,
+            updatedAt = now,
+          )
+        }
+      }
+    }
+  }
+
   suspend fun markSourcesAsDeleted(sources: Set<Source>) {
     val sourcesSnapshot = sources.toList()
     withContext(dispatchersProvider.databaseWrite) {
@@ -1722,6 +1765,52 @@ class RssRepository(
     )
   }
 
+  fun feedGroups(
+    postsAfter: Instant = Instant.DISTANT_PAST,
+    postsUpperBound: Instant = Instant.DISTANT_FUTURE,
+    orderBy: FeedsOrderBy = FeedsOrderBy.Latest,
+    unreadOnly: Boolean = false,
+  ): Flow<List<FeedGroup>> {
+    return sourceRepository.feedGroups(
+      postsAfter = postsAfter,
+      postsUpperBound = postsUpperBound,
+      orderBy = orderBy,
+      unreadOnly = unreadOnly,
+    )
+  }
+
+  fun feeds(
+    postsAfter: Instant = Instant.DISTANT_PAST,
+    postsUpperBound: Instant = Instant.DISTANT_FUTURE,
+    orderBy: FeedsOrderBy = FeedsOrderBy.Latest,
+    unreadOnly: Boolean = false,
+    hideGroupedFeeds: Boolean = false,
+  ): PagingSource<Int, Feed> {
+    return sourceRepository.feeds(
+      postsAfter = postsAfter,
+      postsUpperBound = postsUpperBound,
+      orderBy = orderBy,
+      unreadOnly = unreadOnly,
+      hideGroupedFeeds = hideGroupedFeeds,
+    )
+  }
+
+  fun feedsInGroups(
+    groupIds: Set<String>,
+    postsAfter: Instant = Instant.DISTANT_PAST,
+    postsUpperBound: Instant = Instant.DISTANT_FUTURE,
+    orderBy: FeedsOrderBy = FeedsOrderBy.Latest,
+    unreadOnly: Boolean = false,
+  ): Flow<Map<String, List<Feed>>> {
+    return sourceRepository.feedsInGroups(
+      groupIds = groupIds,
+      postsAfter = postsAfter,
+      postsUpperBound = postsUpperBound,
+      orderBy = orderBy,
+      unreadOnly = unreadOnly,
+    )
+  }
+
   fun source(
     id: String,
     postsAfter: Instant = Instant.DISTANT_PAST,
@@ -1744,17 +1833,6 @@ class RssRepository(
 
   fun groupsByIdsFlow(ids: Set<String>): Flow<List<FeedGroup>> {
     return feedGroupRepository.groupsByIdsFlow(ids)
-  }
-
-  fun groupById(groupId: String): Flow<FeedGroup> {
-    return feedGroupRepository.groupById(groupId)
-  }
-
-  fun feedsInGroup(
-    feedIds: List<String>,
-    orderBy: FeedsOrderBy = FeedsOrderBy.Latest,
-  ): PagingSource<Int, Feed> {
-    return feedRepository.feedsInGroup(feedIds, orderBy)
   }
 
   suspend fun updatedSourcePinnedPosition(sources: List<Source>) {

@@ -118,18 +118,22 @@ jobs:
         if: steps.merge.outputs.skip == 'false'
         run: |
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
-          OUT=androidApp/build/outputs/apk/foss/release
+          # With android.injected.build.abi, AGP packages a single APK for that ABI and may
+          # place it under build/intermediates instead of build/outputs, with or without
+          # the ABI in its name.
+          mapfile -t FOUND < <(find androidApp/build/outputs androidApp/build/intermediates -type f -name '*.apk' -path '*foss*' -path '*elease*' ! -name '*unsigned*' ! -name '*androidTest*' 2>/dev/null | sort)
           echo "Built APKs:"
-          ls -l "$OUT"/*.apk || true
-          # With android.injected.build.abi, AGP may name the APK with or without the ABI.
+          printf '  %s\n' "${FOUND[@]}"
           APK=""
-          for candidate in "$OUT/androidApp-foss-$ANDROID_ABI-release.apk" "$OUT/androidApp-foss-release.apk"; do
-            if [ -f "$candidate" ]; then APK="$candidate"; break; fi
+          for f in "${FOUND[@]}"; do
+            case "$(basename "$f")" in *"$ANDROID_ABI"*) APK="$f"; break;; esac
           done
+          if [ -z "$APK" ] && [ ${#FOUND[@]} -eq 1 ]; then APK="${FOUND[0]}"; fi
           if [ -z "$APK" ]; then
-            echo "::error::No $ANDROID_ABI FOSS release APK found"
+            echo "::error::Could not pick a single $ANDROID_ABI FOSS release APK"
             exit 1
           fi
+          echo "Using $APK"
           OTHER_ABIS="$(unzip -Z1 "$APK" 'lib/*' 2>/dev/null | cut -d/ -f2 | sort -u | grep -vx "$ANDROID_ABI" || true)"
           if [ -n "$OTHER_ABIS" ]; then
             echo "::error::$APK contains native libraries for other ABIs: $OTHER_ABIS"

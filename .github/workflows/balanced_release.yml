@@ -118,17 +118,25 @@ jobs:
         if: steps.merge.outputs.skip == 'false'
         run: |
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
-          shopt -s nullglob
-          APKS=(androidApp/build/outputs/apk/foss/release/androidApp-foss-"$ANDROID_ABI"-release.apk)
-          if [ ${#APKS[@]} -eq 0 ]; then
-            echo "::error::No FOSS release APK found"
-            ls -R androidApp/build/outputs/apk || true
+          OUT=androidApp/build/outputs/apk/foss/release
+          echo "Built APKs:"
+          ls -l "$OUT"/*.apk || true
+          # With android.injected.build.abi, AGP may name the APK with or without the ABI.
+          APK=""
+          for candidate in "$OUT/androidApp-foss-$ANDROID_ABI-release.apk" "$OUT/androidApp-foss-release.apk"; do
+            if [ -f "$candidate" ]; then APK="$candidate"; break; fi
+          done
+          if [ -z "$APK" ]; then
+            echo "::error::No $ANDROID_ABI FOSS release APK found"
             exit 1
           fi
-          for apk in "${APKS[@]}"; do
-            echo "== $apk"
-            "$APKSIGNER" verify --print-certs "$apk"
-          done
+          OTHER_ABIS="$(unzip -Z1 "$APK" 'lib/*' 2>/dev/null | cut -d/ -f2 | sort -u | grep -vx "$ANDROID_ABI" || true)"
+          if [ -n "$OTHER_ABIS" ]; then
+            echo "::error::$APK contains native libraries for other ABIs: $OTHER_ABIS"
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs "$APK"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
 
       - name: Publish release
         if: steps.merge.outputs.skip == 'false'
@@ -138,20 +146,10 @@ jobs:
           FEATURE_SHA: ${{ steps.merge.outputs.feature_sha }}
           EXTRA_NOTES: ${{ steps.merge.outputs.extra_notes }}
         run: |
-          # Upstream builds one APK per ABI (androidApp-foss-<abi>-release.apk).
-          shopt -s nullglob
-          ASSETS=()
-          for apk in androidApp/build/outputs/apk/foss/release/androidApp-foss-"$ANDROID_ABI"-release.apk; do
-            name="$(basename "$apk" .apk)"
-            abi="${name#androidApp-foss-}"
-            abi="${abi%release}"
-            abi="${abi%-}"
-            out="twine-$VERSION_NAME-foss${abi:+-$abi}.apk"
-            cp "$apk" "$out"
-            ASSETS+=("$out")
-          done
+          ASSET="twine-$VERSION_NAME-foss-$ANDROID_ABI.apk"
+          cp "$APK_PATH" "$ASSET"
           gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
-          gh release create "$TAG" "${ASSETS[@]}" -R "$GITHUB_REPOSITORY" \
+          gh release create "$TAG" "$ASSET" -R "$GITHUB_REPOSITORY" \
             --target "$FEATURE_SHA" \
             --latest \
             --title "Twine $VERSION_NAME" \

@@ -5,19 +5,21 @@ Dieser Branch (`private-release`) existiert nur für private APK-Releases mit de
 ## Branches
 
 - `main`: Spiegel von `msasikanth/twine` (Upstream). Nichts Eigenes darauf committen.
-- `balanced-home-feed`: das eigene Feature, Quelle für PRs an Upstream. Niemals Workflow-Dateien, diese `CLAUDE.md` oder andere Release-Infrastruktur dorthin bringen.
+- `balanced-home-feed`: nur der Balanced Feed, Quelle für PR #2053 an Upstream. Enthält bewusst keine Datenbank-Migration. Niemals Workflow-Dateien, diese `CLAUDE.md` oder andere Release-Infrastruktur dorthin bringen.
 - `private-release`: hier zählen nur `.github/workflows/balanced_release.yml` und diese Datei; der restliche Code wird nicht gebaut. „Sync fork“ auf diesem Branch ist nicht nötig, weil der Workflow Upstream selbst holt (schadet aber nicht). Niemals in `main` oder `balanced-home-feed` mergen.
 - `archive-fallback`: zweites eigenes Feature, basiert auf `main`. Lädt im Reader eine Archivkopie (archive.today, dann Wayback Machine), wenn die Seite eine Cookie-Wall, Paywall oder kaum Artikeltext liefert. Nur für den Reader aktiv (`allowArchiveFallback = true` in `ReaderPageViewModel`), nicht beim Sync. Getrennt von `balanced-home-feed` halten.
+- `group-by-website`: private Ergänzung, baut auf `balanced-home-feed` auf. Zusätzliche Sortierung `BalancedByWebsite`; die Gruppen werden beim Laden aus `feed.homepageLink` berechnet, ohne eigene Spalte oder Migration. Nach Änderungen an `balanced-home-feed` diesen Branch hineinmergen.
+- `settings-clipboard`: private Ergänzung, basiert auf `main`. Einstellungen kopieren und einfügen (Einstellungen > Daten). Neue Einstellungen in `SettingsBackup.kt` eintragen; niemals Anmeldedaten aufnehmen.
 - `balanced-home-feed-apk`: alter Test-Branch (Staging-APK), nicht Teil dieses Setups.
 
 ## Workflow `Balanced Feed Release`
 
-Datei: `.github/workflows/balanced_release.yml`. Läuft täglich um 03:37 UTC und per „Run workflow“ (Option `force` baut auch ohne Änderungen).
+Datei: `.github/workflows/balanced_release.yml`. Läuft täglich um 03:37 UTC und per „Run workflow“ (Option `force` baut auch ohne Änderungen, `dry_run` testet und baut ohne Veröffentlichung).
 
 Ablauf:
-1. Checkt `balanced-home-feed` aus und mergt `msasikanth/twine@main` und danach alle Branches aus `EXTRA_BRANCHES` (derzeit `archive-fallback`) hinein (nur im Runner, es wird nichts gepusht).
+1. Checkt `balanced-home-feed` aus und mergt `msasikanth/twine@main` und danach alle Branches aus `EXTRA_BRANCHES` (derzeit `group-by-website archive-fallback settings-clipboard`) hinein (nur im Runner, es wird nichts gepusht).
 2. Tag `balanced-<upstream-sha7>-<feature-sha7>-<extra-sha7…>`; existiert ein Release mit diesem Tag schon, wird übersprungen.
-3. Führt `:core:network:jvmTest` aus, baut `androidApp:assembleFossRelease -Ptwine.isFoss=true`, prüft die Signatur mit `apksigner`.
+3. Prüft die Datenbank-Migrationen, führt `:core:network:jvmTest` und `:core:data:jvmTest` aus, baut `androidApp:assembleFossRelease -Ptwine.isFoss=true`, prüft die Signatur mit `apksigner` und dass die APK nicht `testOnly` ist (sonst verweigert Android die Installation).
 4. Veröffentlicht einen GitHub-Release (Latest) mit `twine-<version>-foss-arm64-v8a.apk`. Upstream baut seit den TTS-Splits eine APK pro ABI; der Workflow baut per `-Pandroid.injected.build.abi` nur die ABI aus `ANDROID_ABI` (derzeit `arm64-v8a`). Ziel-Commit ist der Kopf von `balanced-home-feed`; die Upstream-Commit-ID steht in den Release-Notes.
 
 Version: `versionName = <letzter Upstream-Release-Tag>-balanced.<YYYYMMDDHHMM>` (Fallback `1.0.0`), `versionCode = yyMMddHH` (UTC). Das Desktop-Modul verlangt einen rein numerischen Teil vor dem ersten `-`, deshalb dieses Format beibehalten.
@@ -26,7 +28,7 @@ Weitere eigene Feature-Branches in `EXTRA_BRANCHES` (leerzeichengetrennt) eintra
 
 Bei Merge-Konflikt schlägt der Lauf fehl. Lösung: Upstream-`main` von Hand in den betroffenen Branch mergen, Konflikte lösen, pushen, Workflow erneut starten.
 
-Kollidiert eine eigene SQLDelight-Migration (`core/data/src/commonMain/sqldelight/migrations/<n>.sqm`, add/add-Konflikt) mit einer neuen Upstream-Migration, die eigene auf die nächste freie Nummer umbenennen. Die installierte private APK kann danach nicht sauber aktualisiert werden (ihre Datenbank hat die alte Nummer schon ausgeführt): App neu installieren. So geschehen im Dezember 2026, `websiteHost` ist seitdem Migration 79.
+Eigene SQLDelight-Migrationen vermeiden: Ihre Nummern kollidieren mit neuen Upstream-Migrationen. APKs von vor dem 31. Dezember 2026 hatten noch eine (`websiteHost`) und lassen sich nicht auf neuere aktualisieren, dort die App neu installieren.
 
 ## Signierung
 

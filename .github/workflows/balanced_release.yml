@@ -118,7 +118,8 @@ jobs:
 
       - name: Build FOSS release APK
         if: steps.merge.outputs.skip == 'false'
-        run: ./gradlew --no-daemon androidApp:assembleFossRelease -Ptwine.isFoss=true -Pandroid.injected.build.abi="$ANDROID_ABI"
+        # Injecting the ABI makes AGP mark the APK testOnly, which phones refuse to install.
+        run: ./gradlew --no-daemon androidApp:assembleFossRelease -Ptwine.isFoss=true -Pandroid.injected.build.abi="$ANDROID_ABI" -Pandroid.injected.testOnly=false
 
       - name: Verify signature
         if: steps.merge.outputs.skip == 'false'
@@ -143,6 +144,11 @@ jobs:
           OTHER_ABIS="$(unzip -Z1 "$APK" 'lib/*' 2>/dev/null | cut -d/ -f2 | sort -u | grep -vx "$ANDROID_ABI" || true)"
           if [ -n "$OTHER_ABIS" ]; then
             echo "::error::$APK contains native libraries for other ABIs: $OTHER_ABIS"
+            exit 1
+          fi
+          MANIFEST="$("$(dirname "$APKSIGNER")/aapt2" dump xmltree --file AndroidManifest.xml "$APK")"
+          if grep -q 'testOnly.*=true' <<< "$MANIFEST"; then
+            echo "::error::$APK is marked testOnly, so phones would refuse to install it"
             exit 1
           fi
           "$APKSIGNER" verify --print-certs "$APK"

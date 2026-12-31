@@ -23,4 +23,5 @@ enum class PostsSortOrder {
   AddedLatest,
   AddedOldest,
   Balanced,
+  BalancedByWebsite,
 }

@@ -29,7 +29,9 @@ import dev.sasikanth.rss.reader.data.database.TransactionRunner
 import dev.sasikanth.rss.reader.data.utils.Constants
 import dev.sasikanth.rss.reader.data.utils.balancedDayAnchor
 import dev.sasikanth.rss.reader.data.utils.balancedDayStart
+import dev.sasikanth.rss.reader.data.utils.isBalanced
 import dev.sasikanth.rss.reader.data.utils.mapToFeedShowFavIconSettings
+import dev.sasikanth.rss.reader.data.utils.websiteGroups
 import dev.sasikanth.rss.reader.util.DispatchersProvider
 import dev.sasikanth.rss.reader.util.splitAndTrim
 import kotlin.time.Clock
@@ -313,12 +315,14 @@ internal class PostReadStateStore(
           }
 
           val nonFeaturedRows =
-            if (featuredIndex == -1 && postsSortOrder == PostsSortOrder.Balanced) {
+            if (featuredIndex == -1 && postsSortOrder.isBalanced) {
               val dayAnchor = balancedDayAnchor()
+              val websiteGroups = postQueries.websiteGroups(postsSortOrder)
               val query =
                 if (markAbove) {
                   postQueries.unreadPostRowsAboveBalancedOrder(
                     dayAnchor = dayAnchor.toEpochMilliseconds(),
+                    websiteGroups = websiteGroups,
                     anchorDayStart = balancedDayStart(postDate, dayAnchor),
                     isSourceIdsEmpty = isSourceIdsEmpty,
                     sourceIds = activeSourceIdsSnapshot,
@@ -335,6 +339,7 @@ internal class PostReadStateStore(
                 } else {
                   postQueries.unreadPostRowsBelowBalancedOrder(
                     dayAnchor = dayAnchor.toEpochMilliseconds(),
+                    websiteGroups = websiteGroups,
                     anchorDayStart = balancedDayStart(postDate, dayAnchor),
                     isSourceIdsEmpty = isSourceIdsEmpty,
                     sourceIds = activeSourceIdsSnapshot,

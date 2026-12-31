@@ -39,11 +39,16 @@ import dev.sasikanth.rss.reader.data.database.TransactionRunner
 import dev.sasikanth.rss.reader.data.utils.Constants
 import dev.sasikanth.rss.reader.data.utils.balancedDayAnchor
 import dev.sasikanth.rss.reader.data.utils.balancedDayStart
+import dev.sasikanth.rss.reader.data.utils.isBalanced
+import dev.sasikanth.rss.reader.data.utils.websiteGroups
 import dev.sasikanth.rss.reader.di.scopes.AppScope
 import dev.sasikanth.rss.reader.util.DispatchersProvider
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import me.tatarka.inject.annotations.Inject
@@ -121,7 +126,7 @@ class PostRepository(
     postsSortOrder: PostsSortOrder,
     activeSourceIds: List<String>,
   ): PostsSortOrder =
-    if (postsSortOrder == PostsSortOrder.Balanced && activeSourceIds.size == 1) {
+    if (postsSortOrder.isBalanced && activeSourceIds.size == 1) {
       PostsSortOrder.Latest
     } else {
       postsSortOrder
@@ -141,6 +146,7 @@ class PostRepository(
     val balancedPosts = { limit: Long, offset: Long ->
       postQueries.allPostsBalanced(
         dayAnchor = balancedDayAnchor().toEpochMilliseconds(),
+        websiteGroups = postQueries.websiteGroups(sortOrder),
         postsAfter = after,
         postsUpperBound = postsUpperBound,
         isSourceIdsEmpty = activeSourceIds.isEmpty(),
@@ -220,7 +226,8 @@ class PostRepository(
                   offset = offset,
                   mapper = ::mapToResolvedPost,
                 )
-              PostsSortOrder.Balanced -> balancedPosts(limit, offset)
+              PostsSortOrder.Balanced,
+              PostsSortOrder.BalancedByWebsite -> balancedPosts(limit, offset)
             }
           } else {
             when (sortOrder) {
@@ -272,7 +279,8 @@ class PostRepository(
                   offset = offset,
                   mapper = ::mapToResolvedPost,
                 )
-              PostsSortOrder.Balanced -> balancedPosts(limit, offset)
+              PostsSortOrder.Balanced,
+              PostsSortOrder.BalancedByWebsite -> balancedPosts(limit, offset)
             }
           }
         } else {
@@ -325,7 +333,8 @@ class PostRepository(
                 sessionPostIds = sessionPostIds,
                 mapper = ::mapToResolvedPost,
               )
-            PostsSortOrder.Balanced -> balancedPosts(limit, offset)
+            PostsSortOrder.Balanced,
+            PostsSortOrder.BalancedByWebsite -> balancedPosts(limit, offset)
           }
         }
       },
@@ -342,17 +351,21 @@ class PostRepository(
     limit: Long = Constants.NUMBER_OF_FEATURED_POSTS,
     sessionPostIds: List<String> = emptyList(),
   ): Flow<List<ResolvedPost>> {
-    return featuredPostsQuery(
-        activeSourceIds = activeSourceIds,
-        postsSortOrder = postsSortOrder,
-        unreadOnly = unreadOnly,
-        after = after,
-        featuredPostsAfter = featuredPostsAfter,
-        postsUpperBound = postsUpperBound,
-        limit = limit,
-        sessionPostIds = sessionPostIds,
-      )
-      .asFlow()
+    return flow {
+        val query =
+          featuredPostsQuery(
+            activeSourceIds = activeSourceIds,
+            postsSortOrder = postsSortOrder,
+            unreadOnly = unreadOnly,
+            after = after,
+            featuredPostsAfter = featuredPostsAfter,
+            postsUpperBound = postsUpperBound,
+            limit = limit,
+            sessionPostIds = sessionPostIds,
+          )
+        emitAll(query.asFlow())
+      }
+      .flowOn(dispatchersProvider.databaseRead)
       .mapToList(dispatchersProvider.databaseRead)
   }
 
@@ -441,10 +454,12 @@ class PostRepository(
           sessionPostIds = sessionPostIds,
           mapper = ::mapToResolvedPost,
         )
-      PostsSortOrder.Balanced -> {
+      PostsSortOrder.Balanced,
+      PostsSortOrder.BalancedByWebsite -> {
         val dayAnchor = balancedDayAnchor()
         postQueries.featuredPostsBalanced(
           dayAnchor = dayAnchor.toEpochMilliseconds(),
+          websiteGroups = postQueries.websiteGroups(sortOrder),
           featuredDayStart = balancedDayStart(featuredPostsAfter, dayAnchor),
           featuredPostsAfter = featuredPostsAfter,
           postsAfter = after,
@@ -473,10 +488,12 @@ class PostRepository(
     val sortOrder = effectiveSortOrder(postsSortOrder, activeSourceIds)
     return ReadOnlyQueryPagingSource(
       countQuery =
-        if (sortOrder == PostsSortOrder.Balanced) {
+        if (sortOrder.isBalanced) {
           val dayAnchor = balancedDayAnchor()
           postQueries.nonFeaturedPostsCountBalanced(
             dayAnchor = dayAnchor.toEpochMilliseconds(),
+            // Grouping changes which posts are featured, but not how many.
+            websiteGroups = "",
             featuredDayStart = balancedDayStart(featuredPostsAfter, dayAnchor),
             featuredPostsAfter = featuredPostsAfter,
             postsAfter = after,
@@ -559,10 +576,12 @@ class PostRepository(
               sessionPostIds = sessionPostIds,
               mapper = ::mapToResolvedPost,
             )
-          PostsSortOrder.Balanced -> {
+          PostsSortOrder.Balanced,
+          PostsSortOrder.BalancedByWebsite -> {
             val dayAnchor = balancedDayAnchor()
             postQueries.nonFeaturedPostsBalanced(
               dayAnchor = dayAnchor.toEpochMilliseconds(),
+              websiteGroups = postQueries.websiteGroups(sortOrder),
               featuredPostsAfter = featuredPostsAfter,
               postsAfter = after,
               postsUpperBound = postsUpperBound,
@@ -650,10 +669,12 @@ class PostRepository(
               postCreatedAt = post.createdAt,
               sessionPostIds = sessionPostIds,
             )
-          PostsSortOrder.Balanced -> {
+          PostsSortOrder.Balanced,
+          PostsSortOrder.BalancedByWebsite -> {
             val dayAnchor = balancedDayAnchor()
             postQueries.postPositionBalanced(
               dayAnchor = dayAnchor.toEpochMilliseconds(),
+              websiteGroups = postQueries.websiteGroups(sortOrder),
               anchorDayStart = balancedDayStart(post.postDate, dayAnchor),
               postId = postId,
               postSourceId = sourceId,
@@ -750,10 +771,12 @@ class PostRepository(
               postCreatedAt = post.createdAt,
               sessionPostIds = sessionPostIds,
             )
-          PostsSortOrder.Balanced -> {
+          PostsSortOrder.Balanced,
+          PostsSortOrder.BalancedByWebsite -> {
             val dayAnchor = balancedDayAnchor()
             postQueries.nonFeaturedPostPositionBalanced(
               dayAnchor = dayAnchor.toEpochMilliseconds(),
+              websiteGroups = postQueries.websiteGroups(sortOrder),
               featuredDayStart =
                 balancedDayStart(featuredPostsAfter, dayAnchor).toEpochMilliseconds(),
               anchorDayStart = balancedDayStart(post.postDate, dayAnchor).toEpochMilliseconds(),

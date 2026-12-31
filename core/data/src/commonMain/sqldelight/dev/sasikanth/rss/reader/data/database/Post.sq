@@ -424,6 +424,9 @@ CROSS JOIN feed ON post.sourceId = feed.id
 LEFT JOIN postContent pc ON post.id = pc.id
 ORDER BY post.createdAt ASC, post.postDate ASC, post.id ASC;
 
+feedHomepageLinks:
+SELECT id, homepageLink FROM feed WHERE isDeleted = 0;
+
 featuredPostsBalanced:
 WITH ranked AS (
   SELECT
@@ -436,7 +439,11 @@ WITH ranked AS (
     post.createdAt AS postCreatedAt,
     (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000 AS postDay,
     ROW_NUMBER() OVER (
-      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, post.sourceId
+      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, CASE
+        WHEN :websiteGroups LIKE '|%' AND instr(:websiteGroups, '|' || post.sourceId || '|') > 0
+          THEN substr(:websiteGroups, instr(:websiteGroups, '|' || post.sourceId || '|') + length(post.sourceId) + 2, 8)
+        ELSE post.sourceId
+      END
       ORDER BY post.postDate DESC, post.createdAt DESC, post.id DESC
     ) AS sourceRank,
     ((:unreadOnly IS NULL OR ((post.flags & 2) != 0) != :unreadOnly)
@@ -765,7 +772,11 @@ ranked AS (
     post.createdAt AS postCreatedAt,
     days.postDay AS postDay,
     ROW_NUMBER() OVER (
-      PARTITION BY days.postDay, post.sourceId
+      PARTITION BY days.postDay, CASE
+        WHEN :websiteGroups LIKE '|%' AND instr(:websiteGroups, '|' || post.sourceId || '|') > 0
+          THEN substr(:websiteGroups, instr(:websiteGroups, '|' || post.sourceId || '|') + length(post.sourceId) + 2, 8)
+        ELSE post.sourceId
+      END
       ORDER BY post.postDate DESC, post.createdAt DESC, post.id DESC
     ) AS sourceRank,
     ((:unreadOnly IS NULL OR ((post.flags & 2) != 0) != :unreadOnly)
@@ -1185,7 +1196,11 @@ ranked AS (
     post.createdAt AS postCreatedAt,
     days.postDay AS postDay,
     ROW_NUMBER() OVER (
-      PARTITION BY days.postDay, post.sourceId
+      PARTITION BY days.postDay, CASE
+        WHEN :websiteGroups LIKE '|%' AND instr(:websiteGroups, '|' || post.sourceId || '|') > 0
+          THEN substr(:websiteGroups, instr(:websiteGroups, '|' || post.sourceId || '|') + length(post.sourceId) + 2, 8)
+        ELSE post.sourceId
+      END
       ORDER BY post.postDate DESC, post.createdAt DESC, post.id DESC
     ) AS sourceRank,
     ((:unreadOnly IS NULL OR ((post.flags & 2) != 0) != :unreadOnly)
@@ -1265,7 +1280,11 @@ WITH ranked AS (
     post.createdAt AS postCreatedAt,
     (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000 AS postDay,
     ROW_NUMBER() OVER (
-      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, post.sourceId
+      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, CASE
+        WHEN :websiteGroups LIKE '|%' AND instr(:websiteGroups, '|' || post.sourceId || '|') > 0
+          THEN substr(:websiteGroups, instr(:websiteGroups, '|' || post.sourceId || '|') + length(post.sourceId) + 2, 8)
+        ELSE post.sourceId
+      END
       ORDER BY post.postDate DESC, post.createdAt DESC, post.id DESC
     ) AS sourceRank,
     ((:unreadOnly IS NULL OR ((post.flags & 2) != 0) != :unreadOnly)
@@ -2030,7 +2049,11 @@ WITH ranked AS (
     post.createdAt AS postCreatedAt,
     (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000 AS postDay,
     ROW_NUMBER() OVER (
-      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, post.sourceId
+      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, CASE
+        WHEN :websiteGroups LIKE '|%' AND instr(:websiteGroups, '|' || post.sourceId || '|') > 0
+          THEN substr(:websiteGroups, instr(:websiteGroups, '|' || post.sourceId || '|') + length(post.sourceId) + 2, 8)
+        ELSE post.sourceId
+      END
       ORDER BY post.postDate DESC, post.createdAt DESC, post.id DESC
     ) AS sourceRank,
     ((:unreadOnly IS NULL OR ((post.flags & 2) != 0) != :unreadOnly)
@@ -2078,7 +2101,11 @@ WITH ranked AS (
     post.createdAt AS postCreatedAt,
     (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000 AS postDay,
     ROW_NUMBER() OVER (
-      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, post.sourceId
+      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, CASE
+        WHEN :websiteGroups LIKE '|%' AND instr(:websiteGroups, '|' || post.sourceId || '|') > 0
+          THEN substr(:websiteGroups, instr(:websiteGroups, '|' || post.sourceId || '|') + length(post.sourceId) + 2, 8)
+        ELSE post.sourceId
+      END
       ORDER BY post.postDate DESC, post.createdAt DESC, post.id DESC
     ) AS sourceRank,
     ((:unreadOnly IS NULL OR ((post.flags & 2) != 0) != :unreadOnly)
@@ -2309,7 +2336,11 @@ WITH ranked AS (
     post.createdAt AS postCreatedAt,
     (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000 AS postDay,
     ROW_NUMBER() OVER (
-      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, post.sourceId
+      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, CASE
+        WHEN :websiteGroups LIKE '|%' AND instr(:websiteGroups, '|' || post.sourceId || '|') > 0
+          THEN substr(:websiteGroups, instr(:websiteGroups, '|' || post.sourceId || '|') + length(post.sourceId) + 2, 8)
+        ELSE post.sourceId
+      END
       ORDER BY post.postDate DESC, post.createdAt DESC, post.id DESC
     ) AS sourceRank,
     ((:unreadOnly IS NULL OR ((post.flags & 2) != 0) != :unreadOnly)
@@ -2501,7 +2532,11 @@ WITH ranked AS (
     post.createdAt AS postCreatedAt,
     (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000 AS postDay,
     ROW_NUMBER() OVER (
-      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, post.sourceId
+      PARTITION BY (post.postDate - CAST(:dayAnchor AS INTEGER)) / 86400000, CASE
+        WHEN :websiteGroups LIKE '|%' AND instr(:websiteGroups, '|' || post.sourceId || '|') > 0
+          THEN substr(:websiteGroups, instr(:websiteGroups, '|' || post.sourceId || '|') + length(post.sourceId) + 2, 8)
+        ELSE post.sourceId
+      END
       ORDER BY post.postDate DESC, post.createdAt DESC, post.id DESC
     ) AS sourceRank,
     ((:unreadOnly IS NULL OR ((post.flags & 2) != 0) != :unreadOnly)

@@ -78,6 +78,8 @@ import twine.shared.generated.resources.filter
 import twine.shared.generated.resources.postsAll
 import twine.shared.generated.resources.postsBalanceFeeds
 import twine.shared.generated.resources.postsBalanceFeedsDescription
+import twine.shared.generated.resources.postsGroupByWebsite
+import twine.shared.generated.resources.postsGroupByWebsiteDescription
 import twine.shared.generated.resources.postsLast24Hours
 import twine.shared.generated.resources.postsSortBy
 import twine.shared.generated.resources.postsSortByPostAdded
@@ -163,7 +165,8 @@ private fun PostsPreferencesContent(
         when (postsSortOrder) {
           PostsSortOrder.Latest,
           PostsSortOrder.Oldest,
-          PostsSortOrder.Balanced -> SortBy.Date
+          PostsSortOrder.Balanced,
+          PostsSortOrder.BalancedByWebsite -> SortBy.Date
           PostsSortOrder.AddedLatest,
           PostsSortOrder.AddedOldest -> SortBy.Added
         }
@@ -175,19 +178,27 @@ private fun PostsPreferencesContent(
         when (postsSortOrder) {
           PostsSortOrder.Latest,
           PostsSortOrder.AddedLatest,
-          PostsSortOrder.Balanced -> SortDirection.Newest
+          PostsSortOrder.Balanced,
+          PostsSortOrder.BalancedByWebsite -> SortDirection.Newest
           PostsSortOrder.Oldest,
           PostsSortOrder.AddedOldest -> SortDirection.Oldest
         }
       )
     }
+  var isGroupedByWebsite by
+    remember(postsSortOrder) { mutableStateOf(postsSortOrder == PostsSortOrder.BalancedByWebsite) }
   var isBalanced by
-    remember(postsSortOrder) { mutableStateOf(postsSortOrder == PostsSortOrder.Balanced) }
+    remember(postsSortOrder) {
+      mutableStateOf(postsSortOrder == PostsSortOrder.Balanced || isGroupedByWebsite)
+    }
   val applySort = {
     onApply(
       selectedPostsType,
-      if (isBalanced) PostsSortOrder.Balanced
-      else getSortedPostsOrder(selectedSortBy, selectedSortDirection),
+      when {
+        isBalanced && isGroupedByWebsite -> PostsSortOrder.BalancedByWebsite
+        isBalanced -> PostsSortOrder.Balanced
+        else -> getSortedPostsOrder(selectedSortBy, selectedSortDirection)
+      },
     )
   }
 
@@ -325,6 +336,20 @@ private fun PostsPreferencesContent(
         applySort()
       },
     )
+
+    if (isBalanced) {
+      Spacer(Modifier.height(16.dp))
+
+      PreferenceSwitch(
+        title = stringResource(Res.string.postsGroupByWebsite),
+        subtitle = stringResource(Res.string.postsGroupByWebsiteDescription),
+        checked = isGroupedByWebsite,
+        onCheckedChange = { checked ->
+          isGroupedByWebsite = checked
+          applySort()
+        },
+      )
+    }
   }
 }
 

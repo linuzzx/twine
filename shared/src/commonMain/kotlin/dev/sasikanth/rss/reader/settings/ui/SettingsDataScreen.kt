@@ -79,6 +79,7 @@ import dev.sasikanth.rss.reader.settings.ui.items.OPMLSettingItem
 import dev.sasikanth.rss.reader.settings.ui.items.OpmlFeedSelectionSheet
 import dev.sasikanth.rss.reader.settings.ui.items.PostsDeletionPeriodSettingItem
 import dev.sasikanth.rss.reader.settings.ui.items.SettingItem
+import dev.sasikanth.rss.reader.settings.ui.items.SettingsClipboardSettingItem
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.edgeToEdgeBottomFade
 import dev.sasikanth.rss.reader.utils.formatFileSize
@@ -163,6 +164,8 @@ internal fun SettingsDataScreen(
     goBack = goBack,
     openPaywall = openPaywall,
     openDownloads = openDownloads,
+    exportSettings = viewModel::exportSettings,
+    importSettings = viewModel::importSettings,
     modifier = modifier,
     showNavigationIcon = showNavigationIcon,
   )
@@ -176,6 +179,8 @@ private fun SettingsDataContent(
   goBack: () -> Unit,
   openPaywall: () -> Unit,
   openDownloads: () -> Unit,
+  exportSettings: suspend () -> String,
+  importSettings: suspend (String) -> Boolean,
   modifier: Modifier = Modifier,
   showNavigationIcon: Boolean = true,
 ) {
@@ -282,6 +287,14 @@ private fun SettingsDataContent(
               onImportClick = { dispatch(SettingsEvent.ImportOpmlClicked) },
               onExportClick = { dispatch(SettingsEvent.ExportOpmlClicked) },
               onCancelClick = { dispatch(SettingsEvent.CancelOpmlImportOrExport) },
+            )
+          }
+
+          item {
+            SettingsClipboardSettingItem(
+              snackbarHostState = snackbarHostState,
+              exportSettings = exportSettings,
+              importSettings = importSettings,
             )
           }
 
@@ -493,6 +506,8 @@ private fun SettingsDataPreview() {
         goBack = {},
         openPaywall = {},
         openDownloads = {},
+        exportSettings = { "" },
+        importSettings = { true },
       )
     }
   }

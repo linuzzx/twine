@@ -663,6 +663,17 @@ class SettingsRepository(
     }
   }
 
+  suspend fun exportSettings(): String = SettingsBackup.export(dataStore.data.first())
+
+  /** Returns false when [text] contains no usable settings. */
+  suspend fun importSettings(text: String): Boolean {
+    val changes = SettingsBackup.parse(text)
+    if (changes.isNullOrEmpty()) return false
+
+    dataStore.edit { preferences -> changes.forEach { change -> change(preferences) } }
+    return true
+  }
+
   suspend fun clear() {
     dataStore.edit { it.clear() }
   }

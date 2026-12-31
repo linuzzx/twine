@@ -155,6 +155,13 @@
   <string name="settingsReportIssue">Report an issue</string>
   <string name="settingsVersion">%1$s (%2$s)</string>
   <string name="settingsAboutTitle">About</string>
+  <string name="settingsClipboardTitle">App settings</string>
+  <string name="settingsClipboardSubtitle">Without sign-ins, app icon and notifications</string>
+  <string name="settingsClipboardImport">Paste</string>
+  <string name="settingsClipboardExport">Copy</string>
+  <string name="settingsClipboardCopied">Settings copied</string>
+  <string name="settingsClipboardImported">Settings imported</string>
+  <string name="settingsClipboardInvalid">No Twine settings found in the clipboard</string>
   <string name="settingsOpmlImport">Import</string>
   <string name="settingsOpmlExport">Export</string>
   <string name="settingsOpmlImporting">Importing.. %1$d%</string>

@@ -344,6 +344,10 @@ class SettingsViewModel(
     }
   }
 
+  suspend fun exportSettings(): String = settingsRepository.exportSettings()
+
+  suspend fun importSettings(text: String): Boolean = settingsRepository.importSettings(text)
+
   fun dispatch(event: SettingsEvent) {
     when (event) {
       is SettingsEvent.UpdateBrowserType -> updateBrowserType(event.browserType)

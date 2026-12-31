@@ -153,6 +153,13 @@
   <string name="settingsReportIssue">Ein Problem melden</string>
   <string name="settingsVersion">%1$s (%2$s)</string>
   <string name="settingsAboutTitle">Über</string>
+  <string name="settingsClipboardTitle">App-Einstellungen</string>
+  <string name="settingsClipboardSubtitle">Ohne Anmeldungen, App-Symbol und Benachrichtigungen</string>
+  <string name="settingsClipboardImport">Einfügen</string>
+  <string name="settingsClipboardExport">Kopieren</string>
+  <string name="settingsClipboardCopied">Einstellungen kopiert</string>
+  <string name="settingsClipboardImported">Einstellungen importiert</string>
+  <string name="settingsClipboardInvalid">Keine Twine-Einstellungen in der Zwischenablage gefunden</string>
   <string name="settingsOpmlImport">Importieren</string>
   <string name="settingsOpmlExport">Exportieren</string>
   <string name="settingsOpmlImporting">Wird importiert.. %1$d%</string>
